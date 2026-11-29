@@ -23,6 +23,14 @@
 
   const state = { files: [], keywords: [], mine: [], wall: [], myUpvotes: new Set(), hours: 24 };
 
+  // notification bell: clicking a notification opens that complaint
+  App.initBell(profile);
+  App.openComplaint = async (id) => {
+    showTab('mine');
+    await loadMine(true);
+    openMine(id);
+  };
+
   // "8192 MB" -> "8 GB"
   function fmtLimit(mb) {
     if (mb >= 1024) { const g = mb / 1024; return (Number.isInteger(g) ? g : g.toFixed(1)) + ' GB'; }
@@ -313,6 +321,7 @@
         (c.priority === 'high' ? '<span class="badge b-high">' + App.icon('alert') + ' High Priority</span>' : '') +
         (c.is_anonymous ? '<span class="badge b-neutral">' + App.icon('lock') + ' Anonymous</span>' : '') +
         (c.is_public ? '<span class="badge b-neutral">' + App.icon('globe') + ' Public</span>' : '') +
+        (c.reopen_count > 0 ? '<span class="badge b-lilac">' + App.icon('refresh') + ' Reopened</span>' : '') +
         (awaitingTop(c) ? '<span class="badge b-overdue">' + App.icon('clock') + ' Awaiting College Management reply</span>' : '') +
         (hasNewUpdate(c) ? '<span class="badge b-new">' + App.icon('bell') + ' New update</span>' : '') +
         '</div></button>';
@@ -371,13 +380,60 @@
       '<dt>About</dt><dd>' + esc(App.AGAINST_LABEL[c.against] || c.against) + '</dd>' +
       '<dt>Submitted on</dt><dd>' + esc(App.fmtDateTime(c.created_at)) + '</dd>' +
       (App.isOpen(c) ? '<dt>Currently with</dt><dd>' + esc(App.LEVEL[c.current_level]) + '</dd>' : '') +
+      (c.reopen_count > 0 ? '<dt>Reopened</dt><dd>' + esc(c.reopen_count) + (c.reopen_count === 1 ? ' time' : ' times') + '</dd>' : '') +
       '</dl><div class="desc-box" style="margin-top:10px">' + esc(c.description) + '</div>' +
       '<div class="section-title">Proof</div><div id="mFiles"></div>' +
       '<div class="section-title">Updates and replies</div>' + App.timelineHTML(upd.data, 'student') +
-      '<div id="mFeedback"></div>';
+      '<div id="mFeedback"></div><div id="mReopen"></div>';
     sheet.querySelector('[data-close]').addEventListener('click', App.closeSheet);
     App.renderFiles($('#mFiles', sheet), files.data);
     renderFeedback(sheet, c);
+    renderReopen(sheet, c, upd.data);
+  }
+
+  // ---------- reopen a closed complaint ----------
+  const REOPEN_DAYS = 14;
+  const REOPEN_MAX = 2;
+  function renderReopen(sheet, c, updates) {
+    const box = $('#mReopen', sheet);
+    if (!box || App.isOpen(c)) return;                       // only Resolved / Rejected complaints
+    if (typeof c.reopen_count !== 'number') return;          // the feature is not installed in the database yet
+    if (c.reopen_count >= REOPEN_MAX) {
+      box.innerHTML = '<div class="section-title">Reopen</div><p class="muted small">This complaint has already been reopened ' + REOPEN_MAX + ' times and cannot be reopened again.</p>';
+      return;
+    }
+    const closing = (updates || []).filter((u) => u.kind === 'action' && (u.status === 'resolved' || u.status === 'rejected')).slice(-1)[0];
+    const closedAt = new Date(closing ? closing.created_at : c.updated_at).getTime();
+    const left = Math.ceil((closedAt + REOPEN_DAYS * 86400000 - Date.now()) / 86400000);
+    if (left <= 0) {
+      box.innerHTML = '<div class="section-title">Reopen</div><p class="muted small">The ' + REOPEN_DAYS + '-day period for reopening this complaint is over. You can file a new complaint if the problem continues.</p>';
+      return;
+    }
+    box.innerHTML =
+      '<div class="section-title">Problem not solved?</div><div class="card flat reopen-box"><h3>Reopen this complaint</h3>' +
+      '<p class="muted small">If the problem is still there, or you do not agree with the reply, you can reopen the complaint within ' + REOPEN_DAYS +
+      ' days of the last reply (' + left + (left === 1 ? ' day' : ' days') + ' left). It goes back to the same authority with a new reply deadline. ' +
+      'A complaint can be reopened up to ' + REOPEN_MAX + ' times.</p>' +
+      '<div class="field"><label for="reopenWhy">Why are you reopening it? <span class="req">*</span></label>' +
+      '<textarea id="reopenWhy" maxlength="1000" placeholder="For example: The computers in the lab are still not working."></textarea></div>' +
+      '<button class="btn btn-warn btn-block" id="reopenBtn" type="button">' + App.icon('refresh') + ' Reopen complaint</button></div>';
+    $('#reopenBtn', box).addEventListener('click', async (ev) => {
+      const why = $('#reopenWhy', box).value.trim();
+      if (why.length < 10) return App.toast('Please explain why you are reopening the complaint (at least 10 characters).', 'bad');
+      if (!window.confirm('Reopen this complaint?')) return;
+      const btn = ev.currentTarget;
+      App.setBusy(btn, true, 'Reopening...');
+      try {
+        const { error } = await sb.rpc('reopen_complaint', { p_id: c.id, p_reason: why });
+        if (error) throw error;
+        App.toast('The complaint was reopened. The authority has been informed.', 'ok');
+        App.closeSheet();
+        await loadMine(true);
+        const fresh = state.mine.find((x) => x.id === c.id);
+        if (fresh) seen.set(fresh.id, fresh.updated_at);   // this is my own action, not a "new update"
+        renderMine(); updateNotice();
+      } catch (err) { App.toast(App.errMsg(err), 'bad'); App.setBusy(btn, false); }
+    });
   }
 
   function renderFeedback(sheet, c) {
