@@ -18,6 +18,7 @@
   $('#panelTitle').textContent = panelTitle;
   document.title = panelTitle + ' | Complaint Box';
   App.initTopbar(profile, title);
+  App.initBell(profile);
   $('#hello').textContent = 'Welcome, ' + (profile.full_name || title);
   $('#helloSub').textContent = {
     hod: 'Complaints for the ' + (deptName || 'your') + ' department',
@@ -186,6 +187,7 @@
         '<div class="meta">' +
         (c.priority === 'high' ? '<span class="badge b-high">' + App.icon('alert') + 'High Priority</span>' : '') +
         (c.escalated ? '<span class="badge b-esc">' + App.icon('arrowUp') + 'Escalated</span>' : '') +
+        (c.reopen_count > 0 ? '<span class="badge b-lilac">' + App.icon('refresh') + 'Reopened' + (c.reopen_count > 1 ? ' x' + c.reopen_count : '') + '</span>' : '') +
         (isLeaderComplaint(c) ? '<span class="badge b-lilac">' + App.icon('target') + 'Against ' + esc(App.AGAINST_LABEL[c.against]) + '</span>' : '') +
         timerBadge(c) +
         '<span>' + esc(App.CATEGORY_LABEL[c.category] || c.category) + '</span>' +
@@ -243,7 +245,9 @@
       '<div class="row" style="margin-bottom:10px"><span class="badge b-' + c.status + '">' + esc(App.STATUS[c.status]) + '</span>' +
       (c.priority === 'high' ? '<span class="badge b-high">' + App.icon('alert') + 'High Priority</span>' : '') +
       (c.escalated ? '<span class="badge b-esc">' + App.icon('arrowUp') + 'Escalated x' + esc(c.escalation_count) + '</span>' : '') +
+      (c.reopen_count > 0 ? '<span class="badge b-lilac">' + App.icon('refresh') + 'Reopened x' + esc(c.reopen_count) + '</span>' : '') +
       (open ? '<span class="badge b-neutral">Now with: ' + esc(App.LEVEL[c.current_level]) + '</span>' : '') + '</div>' +
+      (open && c.reopen_count > 0 ? '<div class="alert alert-warn">' + App.icon('refresh') + '<div>The student reopened this complaint because the problem was not solved. Please read the reason in the History below and reply again.</div></div>' : '') +
       (c.priority === 'high' && open ? '<div class="alert alert-high">' + App.icon('alert') + '<div>This complaint may be related to safety or an emergency. Please look into it urgently.</div></div>' : '') +
       deadlineAlert(d) +
       '<dl class="kv">' +
@@ -311,6 +315,12 @@
       });
     }
   }
+
+  // notification bell: clicking a notification opens that complaint
+  App.openComplaint = async (id) => {
+    if (!state.all.find((x) => x.id === id)) await load(true);
+    openDetail(id);
+  };
 
   // ---------- Super Admin tabs (management only) ----------
   if (role === 'management' && window.AdminPanel) window.AdminPanel.init({ profile, onSettingsChanged: () => load(true) });
