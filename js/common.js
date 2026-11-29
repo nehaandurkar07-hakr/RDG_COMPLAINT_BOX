@@ -63,6 +63,9 @@
     heart: '<path d="M12 20s-8-4.800-8-10.500A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 8 2.500C20 15.200 12 20 12 20z"/>',
     smile: '<circle cx="12" cy="12" r="9"/><path d="M8.500 14a4 4 0 0 0 7 0M9 9.500v.01M15 9.500v.01"/>',
     frown: '<circle cx="12" cy="12" r="9"/><path d="M8.500 16a4 4 0 0 1 7 0M9 9.500v.01M15 9.500v.01"/>',
+    chart: '<path d="M4 4v16h16"/><path d="M8.500 16v-5M12.500 16V8M16.500 16v-3"/>',
+    download: '<path d="M12 4v11M7 11l5 5 5-5"/><path d="M4 20h16"/>',
+    printer: '<path d="M7 9V3.500h10V9"/><rect x="3.500" y="9" width="17" height="8" rx="2"/><path d="M7 14h10v6.500H7z"/>',
   };
   function icon(name, extra) {
     return '<svg class="ico' + (extra ? ' ' + extra : '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
@@ -540,6 +543,7 @@
       else if (u.kind === 'forwarded') what = ROLE[u.by_role] + ' forwarded the complaint to ' + (LEVEL[u.status] || 'the next level');
       else if (u.kind === 'escalated') what = 'No reply in time: escalated to ' + (LEVEL[u.status] || 'the next level');
       else if (u.kind === 'feedback') what = 'Student feedback';
+      else if (u.kind === 'reopened') what = viewer === 'student' ? 'You reopened the complaint' : 'The student reopened the complaint';
       else what = u.kind;
       return '<li class="' + (u.by_role === 'system' ? 'sys' : '') + '">' +
         '<div class="when">' + esc(fmtDateTime(u.created_at)) + '</div>' +
@@ -574,12 +578,115 @@
   // Standard close button markup for sheet headers
   const CLOSE_BTN = '<button class="x" data-close type="button" aria-label="Close">' + icon('x') + '</button>';
 
+  // ---------- notification bell ----------
+  // Shows the latest replies / new complaints that concern the signed-in person.
+  // The pages set App.openComplaint(id) so a click on a notification opens that complaint.
+  function timeAgo(ts) {
+    const m = Math.max(0, Math.floor((Date.now() - new Date(ts).getTime()) / 60000));
+    if (m < 1) return 'just now';
+    if (m < 60) return m + ' min ago';
+    const h = Math.floor(m / 60);
+    if (h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+    const d = Math.floor(h / 24);
+    return d + (d === 1 ? ' day ago' : ' days ago');
+  }
+  function clip(s, n) {
+    const t = String(s || '').trim();
+    return t.length > n ? t.slice(0, n - 1) + '…' : t;
+  }
+  function notifInfo(n, role) {
+    const code = n.code;
+    const st = STATUS[n.status] || n.status;
+    const lvl = LEVEL[n.status] || 'the next level';
+    const sub = clip(n.subject, 70);
+    const why = n.remark ? clip(n.remark, 140) : '';
+    if (role === 'student') {
+      if (n.kind === 'forwarded') return { ic: 'arrowUp', title: 'Complaint ' + code + ' was forwarded to ' + lvl, text: sub + (why ? ' · ' + why : '') };
+      if (n.kind === 'escalated') return { ic: 'clock', title: 'Complaint ' + code + ' was escalated to ' + lvl, text: 'No reply was received in time. ' + sub };
+      return { ic: 'message', title: 'Update on ' + code + ': ' + st, text: sub + (why ? ' · Reply: ' + why : '') };
+    }
+    if (n.kind === 'forwarded') return { ic: 'arrowUp', title: 'Complaint ' + code + ' was forwarded to you', text: sub + (why ? ' · ' + why : '') };
+    if (n.kind === 'escalated') return { ic: 'clock', title: 'Complaint ' + code + ' reached you', text: 'No reply at the lower level in time. ' + sub };
+    if (n.kind === 'reopened') return { ic: 'refresh', title: 'Complaint ' + code + ' was reopened', text: sub + (why ? ' · Reason: ' + why : '') };
+    return { ic: 'inbox', title: 'New complaint ' + code, text: sub };
+  }
+
+  function initBell(profile) {
+    const logout = document.getElementById('logoutBtn');
+    if (!sb || !profile || !logout || document.getElementById('bellBtn')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'bellBtn';
+    btn.className = 'btn btn-ghost btn-sm bell-btn';
+    btn.hidden = true;                    // shown only after the list was loaded successfully
+    btn.setAttribute('aria-label', 'Notifications');
+    btn.innerHTML = icon('bell') + '<span class="bell-count" hidden></span>';
+    logout.parentNode.insertBefore(btn, logout);
+    const badge = btn.querySelector('.bell-count');
+    let items = [];
+    let ready = false;
+
+    function paint() {
+      const n = items.filter((i) => i.is_new).length;
+      badge.hidden = n === 0;
+      badge.textContent = n >= 30 ? '30+' : String(n);
+      btn.setAttribute('aria-label', n ? 'Notifications, ' + n + ' new' : 'Notifications');
+    }
+    async function refresh() {
+      try {
+        const { data, error } = await sb.rpc('my_notifications', { p_limit: 30 });
+        if (error) throw error;
+        items = data || [];
+        ready = true;
+        btn.hidden = false;
+        paint();
+      } catch (e) {
+        // not installed yet, or the network is down: stay quiet and keep what we have
+        if (!ready) btn.hidden = true;
+      }
+    }
+
+    btn.addEventListener('click', async () => {
+      await refresh();
+      const hasNew = items.some((i) => i.is_new);
+      const rows = items.map((n) => {
+        const t = notifInfo(n, profile.role);
+        return '<li><button type="button" class="notif' + (n.is_new ? ' is-new' : '') + '" data-id="' + esc(n.complaint_id) + '">' +
+          '<span class="notif-ic">' + icon(t.ic) + '</span>' +
+          '<span class="notif-body"><b>' + esc(t.title) + '</b>' +
+          '<span class="notif-text">' + esc(t.text) + '</span>' +
+          '<span class="notif-time">' + esc(timeAgo(n.created_at)) + (n.is_new ? ' · New' : '') + '</span></span></button></li>';
+      }).join('');
+      const sheet = openSheet(
+        '<div class="sheet-head"><div><h2>Notifications</h2><p class="muted small">The last 30 days.</p></div>' + CLOSE_BTN + '</div>' +
+        (rows
+          ? '<ul class="notif-list">' + rows + '</ul>'
+          : '<div class="empty"><p>You have no notifications yet.</p></div>'));
+      $$('.notif', sheet).forEach((b) => b.addEventListener('click', () => {
+        const id = b.dataset.id;
+        closeSheet();
+        if (typeof App.openComplaint === 'function') App.openComplaint(id);
+      }));
+      if (hasNew) {
+        try {
+          await sb.rpc('mark_notifications_seen');
+          items = items.map((i) => Object.assign({}, i, { is_new: false }));
+          paint();
+        } catch (e) { /* not critical */ }
+      }
+    });
+
+    refresh();
+    setInterval(() => { if (!document.hidden) refresh(); }, 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  }
+
   window.App = {
     cfg, configured, sb,
     CATEGORIES, CATEGORY_LABEL, AGAINST, AGAINST_LABEL, STATUS, ROLE, LEVEL, INDIAN_STATES, EMAIL_RE, CLOSE_BTN,
     $, $$, esc, initials, fmtDate, fmtDateTime, fmtDuration, fmtSize, toast, errMsg, setBusy,
     icon, hydrateIcons, designation, normalizePhone, getPublicSettings,
-    showSetupNeeded, homeFor, fetchProfile, requireUser, logout, initTopbar,
+    showSetupNeeded, homeFor, fetchProfile, requireUser, logout, initTopbar, initBell,
     runEscalation, getEscalationHours, loadKeywords, isHighPriority,
     isOpen, deadlineInfo, prepareFile, uploadBig, renderFiles, timelineHTML, openSheet, closeSheet,
     startIdleTimer, touchActivity, passwordCheck, attachMeter, captcha, renderFooter,
