@@ -105,8 +105,9 @@
               <input id="regName" type="text" autocomplete="name" maxlength="80" placeholder="As on your college ID card">
             </div>
             <div class="field">
-              <label for="regRoll">College roll number <span class="req">*</span></label>
-              <input id="regRoll" type="text" autocapitalize="characters" autocomplete="off" maxlength="30" placeholder="For example BCA2026045">
+              <label for="regRoll">Student ID <span class="req">*</span></label>
+              <input id="regRoll" type="text" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="For example 5920842">
+              <div class="hint">Enter the Student ID printed on your college ID card (digits only, not the college name).</div>
             </div>
             <div class="field">
               <label for="regEmail">E-mail address <span class="req">*</span></label>
@@ -150,13 +151,24 @@
             <p class="muted small">These details help the college confirm that you are a student. Only the Super Admin can see your ID card.</p>
             <div class="field-row">
               <div class="field">
-                <label for="dAge">Age <span class="req">*</span></label>
-                <input id="dAge" type="number" inputmode="numeric" min="15" max="60" placeholder="For example 20">
+                <label for="dCourse">Course <span class="req">*</span></label>
+                <input id="dCourse" type="text" list="courseList" maxlength="40" autocomplete="off" placeholder="For example BCA, B.Com, MBA">
+                <datalist id="courseList"></datalist>
+                <div class="hint">Type your course name. Do not enter the year here.</div>
               </div>
               <div class="field">
-                <label for="dCourse">Course and year <span class="req">*</span></label>
-                <input id="dCourse" type="text" maxlength="60" placeholder="For example BCA Final Year">
+                <label for="dYear">Year <span class="req">*</span></label>
+                <select id="dYear">
+                  <option value="">Select your year</option>
+                  <option value="1st Year">1st Year</option>
+                  <option value="2nd Year">2nd Year</option>
+                  <option value="3rd Year">3rd Year</option>
+                </select>
               </div>
+            </div>
+            <div class="field">
+              <label for="dAge">Age <span class="req">*</span></label>
+              <input id="dAge" type="number" inputmode="numeric" min="15" max="60" placeholder="For example 20">
             </div>
             <div class="field">
               <label for="dAddress">Address <span class="req">*</span></label>

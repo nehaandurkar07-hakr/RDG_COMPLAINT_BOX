@@ -222,13 +222,13 @@
     e.preventDefault();
     clearAlert();
     const full_name = $('#regName').value.trim().replace(/\s+/g, ' ');
-    const roll = $('#regRoll').value.replace(/\s+/g, '').toUpperCase();
+    const roll = $('#regRoll').value.replace(/\s+/g, '');
     const email = $('#regEmail').value.trim().toLowerCase();
     const pass = $('#regPass').value;
     const pass2 = $('#regPass2').value;
 
     if (full_name.length < 3) return alertBox('Please enter your full name.');
-    if (!/^[A-Z0-9/\-_.]{3,30}$/.test(roll)) return alertBox('Please enter a valid roll number (letters, numbers, - and / only).');
+    if (!/^\d{5,12}$/.test(roll)) return alertBox('Please enter your Student ID exactly as printed on your college ID card. It contains digits only, for example 5920842.');
     if (!App.EMAIL_RE.test(email)) return alertBox('Please enter a valid e-mail address.');
     const pc = App.passwordCheck(pass, false);
     if (!pc.ok) return alertBox('Your password needs: ' + pc.issues.join(', ') + '.');
@@ -239,9 +239,9 @@
     try {
       const chk = await sb.rpc('check_roll', { p_roll: roll });
       if (chk.error) throw chk.error;
-      if (chk.data === 'already_registered') return alertBox('An account already exists for this roll number. Please sign in, or use "Forgot password".');
-      if (chk.data === 'not_in_list') return alertBox('This roll number was not found in the college list. Please check it or contact the college office.');
-      if (chk.data !== 'ok') return alertBox('This roll number is not valid.');
+      if (chk.data === 'already_registered') return alertBox('An account already exists for this Student ID. Please sign in, or use "Forgot password".');
+      if (chk.data === 'not_in_list') return alertBox('This Student ID was not found in the college list. Please check it or contact the college office.');
+      if (chk.data !== 'ok') return alertBox('This Student ID is not valid.');
 
       const { data, error } = await sb.auth.signUp({
         email, password: pass,
@@ -307,7 +307,24 @@
   });
 
   // ----- step 3: details + ID card -----
+  // Course suggestions = the departments in the database (BCA, B.Com, MBA ...); the student types the name
+  const FALLBACK_COURSES = ['BCA', 'BBA', 'B.Com', 'B.Sc', 'B.A', 'MBA', 'MCA', 'M.Com', 'M.Sc', 'M.A'];
+  async function loadCourses() {
+    const list = $('#courseList');
+    if (!list || list.options.length) return;
+    let names = [];
+    try {
+      const { data, error } = await sb.from('departments').select('name').order('id');
+      if (error) throw error;
+      names = (data || []).map((d) => d.name);
+    } catch (e) { /* use the built-in list below */ }
+    if (!names.length) names = FALLBACK_COURSES;
+    // only suggestions: the student may type any course name
+    list.innerHTML = names.map((n) => '<option value="' + esc(n) + '"></option>').join('');
+  }
+
   async function prepareDetailsStep() {
+    loadCourses();
     if (settings.phone_otp) {
       $('#phoneSend').hidden = false;
       $('#phoneHint').textContent = 'We will send an OTP by SMS to confirm this number.';
@@ -389,12 +406,15 @@
     e.preventDefault();
     clearAlert();
     const age = parseInt($('#dAge').value, 10);
-    const course = $('#dCourse').value.trim().replace(/\s+/g, ' ');
+    const courseName = $('#dCourse').value.trim().replace(/\s+/g, ' ');
+    const year = $('#dYear').value;
+    const course = courseName && year ? courseName + ' (' + year + ')' : '';
     const address = $('#dAddress').value.trim().replace(/\s+/g, ' ');
     const phone = App.normalizePhone($('#dPhone').value);
 
     if (!Number.isInteger(age) || age < 15 || age > 60) return alertBox('Please enter a valid age (15 to 60).');
-    if (course.length < 2) return alertBox('Please enter your course and year, for example "BCA Final Year".');
+    if (courseName.length < 2 || !/[A-Za-z]/.test(courseName) || /^\d+\s*(st|nd|rd|th)?\s*(year|yr)?$/i.test(courseName)) return alertBox('Please type your course name, for example BCA, B.Com or MBA (the year is selected separately).');
+    if (!year) return alertBox('Please select your year.');
     if (address.length < 8) return alertBox('Please enter your full address.');
     if (!phone) return alertBox('Please enter a valid mobile number (10 digits).');
     if (settings.phone_otp && !reg.phoneVerified) return alertBox('Please verify your mobile number with the OTP first.');
