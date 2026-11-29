@@ -24,15 +24,30 @@
     ctx = c;
     sb = App.sb;
     const tabs = $('#adminTabs');
+    // Statistics tab + page (added here so the page HTML does not need to change)
+    if (!$('#paneStats')) {
+      const tab = document.createElement('button');
+      tab.className = 'tab'; tab.type = 'button'; tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', 'false'); tab.dataset.tab = 'stats';
+      tab.innerHTML = App.icon('chart') + ' Statistics';
+      const first = $('[data-tab="complaints"]', tabs);
+      if (first) first.after(tab); else tabs.appendChild(tab);
+      const pane = document.createElement('div');
+      pane.id = 'paneStats';
+      pane.hidden = true;
+      const last = $('#paneActivity');
+      if (last) last.after(pane); else tabs.parentNode.appendChild(pane);
+    }
     tabs.hidden = false;
     $$('.tab', tabs).forEach((t) => t.addEventListener('click', () => show(t.dataset.tab)));
   }
 
   function show(name) {
     $$('#adminTabs .tab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
-    const panes = { complaints: '#paneComplaints', staff: '#paneStaff', students: '#paneStudents', rolls: '#paneRolls', activity: '#paneActivity' };
-    Object.entries(panes).forEach(([k, sel]) => { $(sel).hidden = k !== name; });
+    const panes = { complaints: '#paneComplaints', stats: '#paneStats', staff: '#paneStaff', students: '#paneStudents', rolls: '#paneRolls', activity: '#paneActivity' };
+    Object.entries(panes).forEach(([k, sel]) => { const p = $(sel); if (p) p.hidden = k !== name; });
     $('#refreshBtn').hidden = name !== 'complaints';
+    if (name === 'stats') loadStats();
     if (name === 'staff') loadStaff();
     if (name === 'students') loadStudents();
     if (name === 'rolls') loadRolls();
@@ -348,5 +363,170 @@
     } catch (e) { pane.innerHTML = errBox(e); }
   }
 
-  window.AdminPanel = { init, parseRolls };
+  // =====================================================================
+  // STATISTICS + REPORT DOWNLOAD
+  // =====================================================================
+  function fmtHours(h) {
+    if (h === null || h === undefined) return '-';
+    const n = Number(h);
+    if (n < 1) return Math.max(1, Math.round(n * 60)) + ' min';
+    if (n < 48) return (Math.round(n * 10) / 10) + ' h';
+    return (Math.round((n / 24) * 10) / 10) + ' days';
+  }
+  const pct = (n, max) => (n > 0 ? Math.max(2, Math.round((n / max) * 100)) : 0);
+
+  function barRows(rows) {
+    if (!rows.length) return '<p class="muted small">No data yet.</p>';
+    const max = Math.max(1, ...rows.map((r) => r.n));
+    return '<div class="bars">' + rows.map((r) =>
+      '<div class="bar-row"><span class="bar-label">' + r.label + '</span>' +
+      '<div class="bar-track"><i style="width:' + pct(r.n, max) + '%"></i></div><b>' + esc(r.n) + '</b></div>').join('') + '</div>';
+  }
+
+  function monthName(ym) {
+    const p = String(ym).split('-');
+    return new Date(Number(p[0]), Number(p[1]) - 1, 1).toLocaleString('en-IN', { month: 'short', year: 'numeric' });
+  }
+
+  async function loadStats() {
+    const pane = $('#paneStats');
+    pane.innerHTML = spinner;
+    try {
+      const { data, error } = await sb.rpc('admin_stats');
+      if (error) throw error;
+      renderStats(pane, data || {});
+    } catch (e) { pane.innerHTML = errBox(e); }
+  }
+
+  function renderStats(pane, s) {
+    const tiles = [
+      ['s-main', 'clipboard', 'Total complaints', s.total],
+      ['s-late', 'clock', 'Pending (open)', s.open],
+      ['s-ok', 'checkCircle', 'Resolved', s.resolved],
+      ['s-high', 'alert', 'High Priority', s.high_priority],
+      ['s-late', 'arrowUp', 'Escalated', s.escalated],
+      ['s-late', 'refresh', 'Reopened', s.reopened],
+      ['s-high', 'clock', 'No reply in time', s.overdue_open],
+      ['s-main', 'inbox', 'New in last 7 days', s.last_7_days],
+    ].map(([cls, ic, label, n]) =>
+      '<div class="stat ' + cls + '"><b>' + esc(n || 0) + '</b><span>' + App.icon(ic) + esc(label) + '</span></div>').join('');
+
+    const fb = (s.satisfied || 0) + (s.not_satisfied || 0);
+    const satisfied = fb ? Math.round((s.satisfied / fb) * 100) + '%' : '-';
+
+    const statusRows = ['submitted', 'under_review', 'in_progress', 'resolved', 'rejected']
+      .map((k) => ({ label: esc(App.STATUS[k]), n: (s.by_status && s.by_status[k]) || 0 }));
+    const catRows = (s.by_category || []).map((r) => ({ label: esc(App.CATEGORY_LABEL[r.key] || r.key), n: r.n }));
+    const deptRows = (s.by_department || []).map((r) => ({ label: esc(r.name) + ' <span class="muted small">(' + esc(r.open) + ' open)</span>', n: r.total }));
+    const againstRows = ['facility', 'faculty', 'hod', 'principal']
+      .map((k) => ({ label: esc(App.AGAINST_LABEL[k]), n: (s.by_against && s.by_against[k]) || 0 }));
+    const levelRows = ['hod', 'principal', 'management']
+      .map((k) => ({ label: esc(App.LEVEL[k]), n: (s.by_level_open && s.by_level_open[k]) || 0 }));
+
+    const months = s.monthly || [];
+    const mMax = Math.max(1, ...months.map((m) => Math.max(m.submitted, m.resolved)));
+    const monthly = '<div class="legend"><span>Submitted</span><span class="alt">Resolved</span></div><div class="bars">' + months.map((m) =>
+      '<div class="bar-row two"><span class="bar-label">' + esc(monthName(m.month)) + '</span>' +
+      '<div class="bar-pair"><div class="bar-track"><i style="width:' + pct(m.submitted, mMax) + '%"></i></div>' +
+      '<div class="bar-track"><i class="alt" style="width:' + pct(m.resolved, mMax) + '%"></i></div></div>' +
+      '<b>' + esc(m.submitted) + ' / ' + esc(m.resolved) + '</b></div>').join('') + '</div>';
+
+    const card = (title, inner) => '<div class="card flat"><h3>' + esc(title) + '</h3>' + inner + '</div>';
+    const today = new Date().toISOString().slice(0, 10);
+
+    pane.innerHTML =
+      '<div class="print-only"><h1>Complaint Box - Statistics report</h1>' +
+      '<p class="muted">Smt. Radhadevi Goenka College for Women, Akola &middot; Generated on ' + esc(App.fmtDateTime(s.generated_at)) + '</p></div>' +
+      '<div class="stats">' + tiles + '</div>' +
+      '<div class="avg-row">' +
+      '<div class="avg-card"><b>' + esc(fmtHours(s.avg_first_reply_hours)) + '</b><span>Average time to the first reply</span></div>' +
+      '<div class="avg-card"><b>' + esc(fmtHours(s.avg_resolution_hours)) + '</b><span>Average time to resolve</span></div>' +
+      '<div class="avg-card"><b>' + esc(satisfied) + '</b><span>Students satisfied' + (fb ? ' (' + fb + ' feedback)' : '') + '</span></div></div>' +
+      '<div class="stat-grid">' +
+      card('Complaints by status', barRows(statusRows)) +
+      card('Last 6 months', monthly) +
+      card('By category', barRows(catRows)) +
+      card('By department', barRows(deptRows)) +
+      card('Complaint against', barRows(againstRows)) +
+      card('Open complaints now with', barRows(levelRows)) +
+      '</div>' +
+      '<p class="hint">Anonymous complaints: ' + esc(s.anonymous || 0) + '. The statistics never show who filed a complaint.</p>' +
+      '<div class="card report-box no-print"><h3>' + App.icon('download') + ' Download report</h3>' +
+      '<p class="muted small">One row for every complaint: ID, date, category, department, subject, status, who has it now, reply and closing dates. ' +
+      'It does not contain any student\'s name, roll number or e-mail, and not the complaint text. The file opens in Excel.</p>' +
+      '<div class="field-row">' +
+      '<div class="field"><label for="repFrom">From (optional)</label><input type="date" id="repFrom" max="' + today + '"></div>' +
+      '<div class="field"><label for="repTo">To (optional)</label><input type="date" id="repTo" max="' + today + '"></div></div>' +
+      '<div class="row">' +
+      '<button class="btn btn-primary" id="repCsv" type="button">' + App.icon('download') + ' Download Excel report (CSV)</button>' +
+      '<button class="btn btn-ghost" id="repPrint" type="button">' + App.icon('printer') + ' Print / Save statistics as PDF</button>' +
+      '<button class="btn btn-ghost" id="repRefresh" type="button">' + App.icon('refresh') + ' Refresh</button></div></div>';
+
+    $('#repCsv', pane).addEventListener('click', (ev) => downloadReport(ev.currentTarget));
+    $('#repRefresh', pane).addEventListener('click', loadStats);
+    $('#repPrint', pane).addEventListener('click', () => {
+      document.body.classList.add('printing-stats');
+      const done = () => { document.body.classList.remove('printing-stats'); window.removeEventListener('afterprint', done); };
+      window.addEventListener('afterprint', done);
+      window.print();
+    });
+  }
+
+  // ---- CSV (opens in Excel) ----
+  function csvCell(v) {
+    let t = v === null || v === undefined ? '' : String(v);
+    // a cell that starts with = + - @ could be run as a formula in Excel: make it plain text
+    if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+    return '"' + t.replace(/"/g, '""') + '"';
+  }
+  function istStamp(ts) {
+    if (!ts) return '';
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(new Date(ts)).reduce((o, p) => { o[p.type] = p.value; return o; }, {});
+    return parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':' + parts.minute;
+  }
+  const yesNo = (b) => (b ? 'Yes' : 'No');
+
+  function buildCsv(rows) {
+    const head = ['Complaint ID', 'Submitted (IST)', 'Category', 'Complaint against', 'Department', 'Subject', 'Priority', 'Status',
+      'Now with', 'Anonymous', 'Public', 'Escalated', 'Times escalated', 'Times reopened', 'First reply (IST)', 'Closed on (IST)',
+      'I also face this votes', 'Student feedback'];
+    const lines = [head.map(csvCell).join(',')];
+    rows.forEach((r) => {
+      lines.push([
+        r.code, istStamp(r.submitted_at), App.CATEGORY_LABEL[r.category] || r.category, App.AGAINST_LABEL[r.about] || r.about,
+        r.department || 'College level', r.subject, r.priority === 'high' ? 'High' : 'Normal', App.STATUS[r.status] || r.status,
+        (r.status === 'resolved' || r.status === 'rejected') ? 'Closed' : (App.LEVEL[r.with_level] || r.with_level),
+        yesNo(r.is_anonymous), yesNo(r.is_public), yesNo(r.escalated), r.escalation_count, r.reopen_count,
+        istStamp(r.first_reply_at), istStamp(r.closed_at), r.upvotes, r.feedback || '',
+      ].map(csvCell).join(','));
+    });
+    return '﻿' + lines.join('\r\n') + '\r\n';
+  }
+
+  async function downloadReport(btn) {
+    const from = $('#repFrom').value || null;
+    const to = $('#repTo').value || null;
+    if (from && to && from > to) return App.toast('The "From" date must be before the "To" date.', 'bad');
+    App.setBusy(btn, true, 'Preparing...');
+    try {
+      const { data, error } = await sb.rpc('complaint_report', { p_from: from, p_to: to });
+      if (error) throw error;
+      const rows = data || [];
+      if (!rows.length) { App.setBusy(btn, false); return App.toast('There are no complaints in this period.', 'bad'); }
+      const blob = new Blob([buildCsv(rows)], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      const stamp = new Date().toISOString().slice(0, 10);
+      a.href = URL.createObjectURL(blob);
+      a.download = 'RDG-Complaint-Report-' + (from || to ? (from || 'start') + '-to-' + (to || stamp) : stamp) + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      App.toast('Report downloaded: ' + rows.length + ' complaint(s).' + (rows.length >= 10000 ? ' (The first 10,000 only.)' : ''), 'ok');
+    } catch (e) { App.toast(App.errMsg(e), 'bad'); }
+    App.setBusy(btn, false);
+  }
+
+  window.AdminPanel = { init, parseRolls, buildCsv };
 })();
