@@ -1,4 +1,4 @@
-/* admin.js - extra tabs for the Super Admin: Staff, Students, Roll List, Activity.
+/* admin.js - extra tabs for the Super Admin: Staff, Students, Student ID List, Activity.
    Started by staff.js only when the signed-in role is "management".
    The real security is on the server (every RPC first runs _require_management());
    this file only draws the screens. */
@@ -12,7 +12,7 @@
     staff_created: 'New staff account created',
     staff_setup_done: 'Completed first login',
     staff_password_reset: 'Password reset',
-    roll_list_imported: 'Roll number list imported',
+    roll_list_imported: 'Student ID list imported',
     student_blocked: 'Student account blocked',
     student_unblocked: 'Student account unblocked',
   };
@@ -171,7 +171,7 @@
       pane.innerHTML =
         note('info', 'idcard', 'Every student uploads a photo of the college ID card while registering. Use this list to check that the person belongs to the college. If a card is not valid, you can block the student.') +
         '<div class="field input-icon">' + App.icon('search') +
-        '<input type="search" id="stSearch" placeholder="Search by name, roll number, mobile or e-mail" aria-label="Search students"></div>' +
+        '<input type="search" id="stSearch" placeholder="Search by name, Student ID, mobile or e-mail" aria-label="Search students"></div>' +
         '<p class="muted small" id="stCount"></p>' +
         '<div class="list" id="stList"></div>';
       $('#stSearch', pane).addEventListener('input', renderStudents);
@@ -198,7 +198,7 @@
           ? '<span class="badge b-resolved">' + App.icon('checkCircle') + ' Registered</span>'
           : '<span class="badge b-in_progress">' + App.icon('clock') + ' Registration incomplete</span>') + '</div>' +
       '<dl class="kv">' +
-      '<dt>Roll number</dt><dd>' + esc(s.roll_no || '-') + '</dd>' +
+      '<dt>Student ID</dt><dd>' + esc(s.roll_no || '-') + '</dd>' +
       '<dt>Course</dt><dd>' + esc(s.course || '-') + (s.age ? ' &middot; Age ' + esc(s.age) : '') + '</dd>' +
       '<dt>Mobile</dt><dd>' + esc(s.phone || '-') + '</dd>' +
       '<dt>E-mail</dt><dd>' + esc(s.email || '-') + '</dd>' +
@@ -223,11 +223,11 @@
 
   // Block / unblock a student (Super Admin only; the database checks this again)
   async function setBlocked(s, makeActive, btn) {
-    const who = (s.full_name || 'this student') + (s.roll_no ? ' (' + s.roll_no + ')' : '');
+    const who = (s.full_name || 'this student') + (s.roll_no ? ' (ID ' + s.roll_no + ')' : '');
     const text = makeActive
       ? 'Unblock ' + who + '?\n\nThe student will be able to sign in and file complaints again.'
       : 'Block ' + who + '?\n\nThe student will not be able to sign in, file complaints or vote. Complaints already filed are kept and handled by the staff. ' +
-        'The roll number and e-mail stay taken, so the student cannot register again. You can unblock the student at any time.';
+        'The Student ID and e-mail stay taken, so the student cannot register again. You can unblock the student at any time.';
     if (!window.confirm(text)) return false;
     App.setBusy(btn, true, 'Please wait...');
     try {
@@ -252,7 +252,7 @@
         '<p class="hint">This link expires in 5 minutes. The image is private and visible only to the Super Admin.</p>' +
         (s.is_active === false ? '' :
           '<div class="row" style="margin-top:12px"><button class="btn btn-danger" id="idBlock" type="button">' + App.icon('xCircle') + ' This is not a valid ID card: block student</button></div>'));
-      $('h2', sheet).textContent = (s.full_name || 'Student') + (s.roll_no ? ' (' + s.roll_no + ')' : '');
+      $('h2', sheet).textContent = (s.full_name || 'Student') + (s.roll_no ? ' (ID ' + s.roll_no + ')' : '');
       $('img', sheet).src = data.signedUrl;
       const blockBtn = $('#idBlock', sheet);
       if (blockBtn) blockBtn.addEventListener('click', async () => {
@@ -263,7 +263,7 @@
   }
 
   // =====================================================================
-  // ROLL LIST (optional allow-list)
+  // STUDENT ID LIST (optional allow-list)
   // =====================================================================
   async function loadRolls() {
     const pane = $('#paneRolls');
@@ -282,13 +282,13 @@
     const pane = $('#paneRolls');
     pane.innerHTML =
       '<div class="card">' +
-      '<h2>Student roll number list <span class="muted small">(optional)</span></h2>' +
-      '<p class="muted">If this list contains roll numbers, only those students can register. This helps against fake accounts. ' +
+      '<h2>Student ID list <span class="muted small">(optional)</span></h2>' +
+      '<p class="muted">If this list contains Student IDs, only those students can register. This helps against fake accounts. ' +
       '<b>If the list is empty, any student with a college ID card can register.</b></p>' +
-      note('info', 'info', 'Currently <b>' + esc(info.total || 0) + '</b> roll numbers in the list &middot; <b>' + esc(info.registered || 0) + '</b> students have registered.') +
-      '<div class="field"><label for="rollText">Paste roll numbers (one per line)</label>' +
-      '<textarea id="rollText" class="roll-area" spellcheck="false" placeholder="BCA2026001, BCA\nBCA2026002, BCA\nCOM2026001, B.Com"></textarea>' +
-      '<div class="hint">Format: <code>ROLLNO</code> or <code>ROLLNO, Department</code>. Departments: ' + esc(deptNames.join(', ') || '-') + '. Copy-paste from Excel or upload a CSV file.</div></div>' +
+      note('info', 'info', 'Currently <b>' + esc(info.total || 0) + '</b> Student IDs in the list &middot; <b>' + esc(info.registered || 0) + '</b> students have registered.') +
+      '<div class="field"><label for="rollText">Paste Student IDs (one per line)</label>' +
+      '<textarea id="rollText" class="roll-area" spellcheck="false" placeholder="5920842, BCA\n5920843, BCA\n5920901, B.Com"></textarea>' +
+      '<div class="hint">Format: <code>STUDENTID</code> or <code>STUDENTID, Department</code>. Departments: ' + esc(deptNames.join(', ') || '-') + '. Copy-paste from Excel or upload a CSV file.</div></div>' +
       '<div class="row"><label class="btn btn-sm" for="rollFile" style="cursor:pointer">' + App.icon('folder') + ' Choose CSV / TXT file</label>' +
       '<input id="rollFile" type="file" accept=".csv,.txt,text/csv,text/plain" hidden>' +
       '<button class="btn btn-primary btn-sm" id="rollSave" type="button">' + App.icon('upload') + ' Add to list</button></div>' +
@@ -304,8 +304,8 @@
     });
     $('#rollSave', pane).addEventListener('click', async (ev) => {
       const rows = parseRolls($('#rollText', pane).value);
-      if (!rows.length) return App.toast('Please enter roll numbers or choose a file first.', 'bad');
-      if (!window.confirm('Add ' + rows.length + ' roll numbers to the list?')) return;
+      if (!rows.length) return App.toast('Please enter Student IDs or choose a file first.', 'bad');
+      if (!window.confirm('Add ' + rows.length + ' Student IDs to the list?')) return;
       const btn = ev.currentTarget;
       App.setBusy(btn, true, 'Importing...');
       try {
@@ -316,13 +316,13 @@
           imported += (data && data.imported) || 0;
           skipped += (data && data.skipped) || 0;
         }
-        App.toast(imported + ' roll numbers added' + (skipped ? ', ' + skipped + ' invalid line(s) skipped.' : '.'), 'ok');
+        App.toast(imported + ' Student IDs added' + (skipped ? ', ' + skipped + ' invalid line(s) skipped.' : '.'), 'ok');
         loadRolls();
       } catch (e) { App.toast(App.errMsg(e), 'bad'); App.setBusy(btn, false); }
     });
   }
 
-  // "ROLL", "ROLL, Dept"; separators , tab ; | are accepted. A header line is skipped.
+  // "ID", "ID, Dept"; separators , tab ; | are accepted. A header line is skipped.
   function parseRolls(text) {
     const out = [];
     const seen = new Set();
@@ -330,7 +330,7 @@
       const parts = line.split(/[,\t;|]/).map((x) => x.trim().replace(/^"|"$/g, '').trim());
       const roll = (parts[0] || '').replace(/\s+/g, '').toUpperCase();
       if (!roll) return;
-      if (i === 0 && /^(ROLL|ROLLNO|ROLLNUMBER|ROLL_NO|SR|SRNO)/.test(roll) && !/\d/.test(roll)) return;
+      if (i === 0 && /^(ROLL|ROLLNO|ROLLNUMBER|ROLL_NO|SR|SRNO|STUDENT|STUDENTID|STUDENT_ID|ID)/.test(roll) && !/\d/.test(roll)) return;
       if (seen.has(roll)) return;
       seen.add(roll);
       out.push({ roll, dept: parts[1] || '' });
@@ -453,7 +453,7 @@
       '<p class="hint">Anonymous complaints: ' + esc(s.anonymous || 0) + '. The statistics never show who filed a complaint.</p>' +
       '<div class="card report-box no-print"><h3>' + App.icon('download') + ' Download report</h3>' +
       '<p class="muted small">One row for every complaint: ID, date, category, department, subject, status, who has it now, reply and closing dates. ' +
-      'It does not contain any student\'s name, roll number or e-mail, and not the complaint text. The file opens in Excel.</p>' +
+      'It does not contain any student\'s name, Student ID or e-mail, and not the complaint text. The file opens in Excel.</p>' +
       '<div class="field-row">' +
       '<div class="field"><label for="repFrom">From (optional)</label><input type="date" id="repFrom" max="' + today + '"></div>' +
       '<div class="field"><label for="repTo">To (optional)</label><input type="date" id="repTo" max="' + today + '"></div></div>' +
