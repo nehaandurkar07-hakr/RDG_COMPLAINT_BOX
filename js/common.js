@@ -182,7 +182,7 @@
     if (/Invalid login credentials/i.test(m)) return 'The e-mail / mobile number or password is incorrect.';
     if (/Email not confirmed/i.test(m)) return 'Your e-mail address is not verified yet. Please complete the OTP verification.';
     if (/rate limit|too many|security purposes/i.test(m)) return 'Too many attempts. Please wait a little and try again.';
-    if (/Database error saving new user/i.test(m)) return 'Your account could not be created. The roll number may not be in the college list or is already registered.';
+    if (/Database error saving new user/i.test(m)) return 'Your account could not be created. The Student ID may not be in the college list or is already registered.';
     if (/Token has expired or is invalid|otp_expired|invalid.*token/i.test(m)) return 'The OTP is incorrect or has expired. Please request a new one.';
     if (/same password|different from the old/i.test(m)) return 'Your new password must be different from the old one.';
     if (/Signups not allowed|user not found|not found for otp/i.test(m)) return 'No account was found with these details. Please register first.';
