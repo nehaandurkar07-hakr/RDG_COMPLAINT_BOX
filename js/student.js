@@ -17,7 +17,7 @@
   const ctx = await App.requireUser(['student']).catch(() => null);
   if (!ctx) return;
   const profile = ctx.profile;
-  App.initTopbar(profile, [profile.roll_no, profile.course].filter(Boolean).join(' · ') || 'Student Panel');
+  App.initTopbar(profile, [profile.roll_no ? 'ID ' + profile.roll_no : '', profile.course].filter(Boolean).join(' · ') || 'Student Panel');
 
   $('#hello').textContent = 'Welcome, ' + ((profile.full_name || '').split(' ')[0] || 'Student');
 
@@ -100,7 +100,7 @@
     $('#anonBox').classList.toggle('locked', forced);
     $('#anonText').textContent = forced
       ? 'Your identity is hidden automatically for this complaint, for your safety.'
-      : 'The complaint is visible to the HOD / Principal, but your name and roll number are not.';
+      : 'The complaint is visible to the HOD / Principal, but your name and Student ID are not.';
 
     // Hint about routing
     $('#againstHint').textContent = {
